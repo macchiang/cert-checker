@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'deploy/charts/**'
     tags:
       - v*.*.*
   workflow_dispatch:
@@ -16,14 +18,12 @@ jobs:
     name: goreleaser
     permissions:
       contents: write
-      actions: write
     steps:
       - name: Checkout
         uses: actions/checkout@v2
         with:
           fetch-depth: 0
       - name: Tag next patch version
-        id: tag
         if: github.ref == 'refs/heads/main'
         run: |
           # ponytail: always bumps patch; push a v*.*.* tag manually for minor/major
@@ -32,7 +32,6 @@ jobs:
           next="v$maj.$min.$((pat+1))"
           git tag "$next"
           git push origin "$next"
-          echo "next=$next" >> "$GITHUB_OUTPUT"
       - name: Setup go
         uses: actions/setup-go@v2
         with:
@@ -45,17 +44,3 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Bump Helm chart and publish
-        if: github.ref == 'refs/heads/main'
-        run: |
-          f=deploy/charts/cert-checker/Chart.yaml
-          IFS=. read -r a b c <<< "$(sed -n 's/^version: //p' $f)"
-          sed -i "s/^version: .*/version: $a.$b.$((c+1))/; s/^appVersion: .*/appVersion: ${{ steps.tag.outputs.next }}/" $f
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git commit -am "chore: bump chart for ${{ steps.tag.outputs.next }}"
-          git push origin HEAD:main
-          # ponytail: GITHUB_TOKEN pushes don't trigger workflows, so dispatch explicitly
-          gh workflow run helm-publish.yaml
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
